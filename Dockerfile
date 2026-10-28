@@ -1,0 +1,10 @@
+FROM postgres:17-alpine
+
+# curl: gọi Kubernetes API để lưu/đọc Secret password
+RUN apk add --no-cache curl
+COPY --from=mikefarah/yq:4 /usr/bin/yq /usr/bin/yq
+COPY databases.yaml /config/databases.yaml
+COPY --chmod=755 create-databases.sh /usr/local/bin/create-databases
+
+USER postgres
+ENTRYPOINT ["create-databases"]

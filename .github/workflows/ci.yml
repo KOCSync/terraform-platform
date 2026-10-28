@@ -1,0 +1,66 @@
+# PR + main: chạy image thật với Postgres tạm, 2 lần liên tiếp (lần 2 phải
+# không lỗi = script idempotent), rồi kiểm tra mọi database đã tồn tại.
+# CI dùng PASSWORD_STORE=files (password từ file); phần ghi Secret qua K8s API chưa có test ở đây.
+# main: build image → ghi configVersion vào application-workload → ArgoCD chạy Job.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t database-config:test .
+
+      - name: Create databases (run twice)
+        run: |
+          mkdir -p secrets
+          for name in $(yq '.databases[].name' databases.yaml); do
+            echo "pw-$name" > "secrets/$name"
+          done
+          for i in 1 2; do
+            echo "::group::run $i"
+            docker run --rm --network host \
+              -e ENV=ci -e PGHOST=localhost -e PGUSER=postgres -e PGPASSWORD=postgres -e PASSWORD_STORE=files \
+              -v "$PWD/secrets:/secrets/db-passwords:ro" \
+              database-config:test
+            echo "::endgroup::"
+          done
+
+      - name: Verify databases exist
+        run: |
+          for name in $(yq '.databases[].name' databases.yaml); do
+            docker run --rm --network host -e PGPASSWORD="pw-$name" --entrypoint psql database-config:test \
+              -h localhost -U "${name}_ci" -d "${name}_ci" -tAc 'SELECT current_database()' \
+              || { echo "::error::${name}_ci không kết nối được"; exit 1; }
+          done
+
+  deploy:
+    if: github.event_name == 'push'
+    needs: test
+    uses: VodyaSimp/application-workload/.github/workflows/build-and-deploy.yml@main
+    permissions:
+      contents: read
+      packages: write
+    with:
+      service: database-config
+      values_file: env/dev/_database.yaml
+      version_key: .configVersion
+    secrets:
+      WORKLOAD_DEPLOY_KEY: ${{ secrets.WORKLOAD_DEPLOY_KEY }}

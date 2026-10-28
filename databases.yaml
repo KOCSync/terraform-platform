@@ -1,0 +1,33 @@
+# Danh sách database cần có trên Postgres.
+#
+# Mỗi mục sinh ra, cho từng env (dev/prod):
+#   - role     <name>_<env>   (LOGIN, password random do Job tự sinh, lưu ở Secret
+#                              "db-passwords" key <name> trong namespace <env>-database)
+#   - database <name>_<env>   (owner = role trên)
+#   - nếu có `service`: Secret "db-credentials" trong namespace <env>-<service> với
+#     DB_URL, DB_HOST, DB_PORT, DB_NAME, DB_USERNAME, DB_PASSWORD
+#     → workload chỉ cần `envFromSecrets: [db-credentials]` trong values.yaml.
+#
+# name   : chữ thường, số, "_" và bắt đầu bằng chữ cái.
+# service: tên trong application-workload/services.yaml (bỏ trống = không ghi Secret cho service nào).
+# Thêm database mới: chỉ cần thêm 1 mục ở đây — không phải tạo password tay.
+
+databases:
+  - name: business
+    service: business-service
+  - name: content
+    service: content-service
+  - name: analytics
+    service: analytics-service
+  - name: campaign
+    service: campaign-service
+  - name: koc
+    service: koc-service
+  - name: moderation
+    service: moderation-service
+  - name: payment
+    service: payment-service
+  - name: notification
+    service: notification-service
+  - name: identity
+    service: identity-service
