@@ -1,3 +1,5 @@
+# terraform-platform: tài nguyên nền tảng dùng chung (hiện có postgres/; sau thêm kafka/, ...).
+#
 # PR + main: chạy image thật với Postgres tạm, 2 lần liên tiếp (lần 2 phải
 # không lỗi = script idempotent), rồi kiểm tra mọi database đã tồn tại.
 # CI dùng PASSWORD_STORE=files (password từ file); phần ghi Secret qua K8s API chưa có test ở đây.
@@ -26,12 +28,12 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build image
-        run: docker build -t database-config:test .
+        run: docker build -t terraform-platform:test .
 
       - name: Create databases (run twice)
         run: |
           mkdir -p secrets
-          for name in $(yq '.databases[].name' databases.yaml); do
+          for name in $(yq '.databases[].name' postgres/databases.yaml); do
             echo "pw-$name" > "secrets/$name"
           done
           for i in 1 2; do
@@ -39,14 +41,14 @@ jobs:
             docker run --rm --network host \
               -e ENV=ci -e PGHOST=localhost -e PGUSER=postgres -e PGPASSWORD=postgres -e PASSWORD_STORE=files \
               -v "$PWD/secrets:/secrets/db-passwords:ro" \
-              database-config:test
+              terraform-platform:test
             echo "::endgroup::"
           done
 
       - name: Verify databases exist
         run: |
-          for name in $(yq '.databases[].name' databases.yaml); do
-            docker run --rm --network host -e PGPASSWORD="pw-$name" --entrypoint psql database-config:test \
+          for name in $(yq '.databases[].name' postgres/databases.yaml); do
+            docker run --rm --network host -e PGPASSWORD="pw-$name" --entrypoint psql terraform-platform:test \
               -h localhost -U "${name}_ci" -d "${name}_ci" -tAc 'SELECT current_database()' \
               || { echo "::error::${name}_ci không kết nối được"; exit 1; }
           done
@@ -59,7 +61,7 @@ jobs:
       contents: read
       packages: write
     with:
-      service: database-config
+      service: terraform-platform
       values_file: env/dev/_database.yaml
       version_key: .configVersion
     secrets:

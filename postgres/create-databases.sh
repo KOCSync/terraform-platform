@@ -142,9 +142,9 @@ publish_credentials() {
   check "$code" "namespace $ns"
 
   url="jdbc:postgresql://$PGHOST:$PGPORT/$db"
-  code=$(cat <<EOF | kube PATCH "/api/v1/namespaces/$ns/secrets/$CREDENTIALS_SECRET?fieldManager=database-config&force=true" application/apply-patch+yaml
+  code=$(cat <<EOF | kube PATCH "/api/v1/namespaces/$ns/secrets/$CREDENTIALS_SECRET?fieldManager=terraform-platform&force=true" application/apply-patch+yaml
 {"apiVersion":"v1","kind":"Secret","type":"Opaque",
- "metadata":{"name":"$CREDENTIALS_SECRET","labels":{"app.kubernetes.io/managed-by":"database-config"}},
+ "metadata":{"name":"$CREDENTIALS_SECRET","labels":{"app.kubernetes.io/managed-by":"terraform-platform"}},
  "data":{"DB_HOST":"$(b64 "$PGHOST")","DB_PORT":"$(b64 "$PGPORT")","DB_NAME":"$(b64 "$db")",
          "DB_URL":"$(b64 "$url")","DB_USERNAME":"$(b64 "$db")","DB_PASSWORD":"$(b64 "$pw")"}}
 EOF
