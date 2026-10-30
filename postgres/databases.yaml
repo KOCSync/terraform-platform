@@ -1,6 +1,6 @@
 # Danh sách database cần có trên Postgres.
 #
-# Mỗi mục sinh ra, cho từng env (dev/prod):
+# Mỗi mục sinh ra, cho từng env (hiện chỉ có dev):
 #   - role     <name>_<env>   (LOGIN, password random do Job tự sinh, lưu ở Secret
 #                              "db-passwords" key <name> trong namespace <env>-database)
 #   - database <name>_<env>   (owner = role trên)
