@@ -1,4 +1,4 @@
-FROM postgres:17-alpine
+FROM postgres:18-alpine
 
 # curl: gọi Kubernetes API để lưu/đọc Secret password
 RUN apk add --no-cache curl
