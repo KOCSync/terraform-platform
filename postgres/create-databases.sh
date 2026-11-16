@@ -28,10 +28,28 @@ fail() { echo "$*" >&2; exit 1; }
 names=$(yq '.databases[].name' "$CONFIG")
 [ -n "$names" ] || fail "databases.yaml không có database nào"
 
-dup=$(printf '%s\n' $names | sort | uniq -d)
-[ -z "$dup" ] || fail "Tên bị trùng: $dup"
+# Trùng lặp trong databases.yaml:
+#   - cùng name, cùng service (khai báo lặp)  → bỏ qua bản lặp, chỉ cảnh báo
+#   - cùng name, khác service                  → dừng (không biết ghi db-credentials cho service nào)
+#   - 1 service gắn với nhiều name             → dừng (2 database tranh nhau 1 Secret db-credentials)
+# Kiểm tra ký tự của name TRƯỚC khi đưa vào biểu thức yq / SQL bên dưới.
+for name in $names; do
+  case "$name" in
+    [!a-z]* | *[!a-z0-9_]*) fail "Tên không hợp lệ: $name" ;;
+  esac
+done
+for d in $(printf '%s\n' $names | sort | uniq -d); do
+  n=$(yq "[.databases[] | select(.name == \"$d\") | .service // \"\"] | unique | length" "$CONFIG")
+  [ "$n" = 1 ] || fail "Tên $d khai báo nhiều lần với service khác nhau"
+  echo "cảnh báo: $d khai báo lặp trong databases.yaml — bỏ qua bản lặp" >&2
+done
+names=$(printf '%s\n' $names | awk '!seen[$0]++')
 
-service_of() { yq ".databases[] | select(.name == \"$1\") | .service // \"\"" "$CONFIG"; }
+dup_service=$(yq '[.databases[] | select(.service) | {"n": .name, "s": .service}] | unique_by(.n) | .[].s' "$CONFIG" \
+  | sort | uniq -d)
+[ -z "$dup_service" ] || fail "service gắn với nhiều database: $dup_service"
+
+service_of() { yq "[.databases[] | select(.name == \"$1\") | .service // \"\"] | .[0]" "$CONFIG"; }
 
 for name in $names; do
   case "$name" in
@@ -153,6 +171,8 @@ EOF
   echo "secret   $ns/$CREDENTIALS_SECRET: đã cập nhật"
 }
 
+ERR=$(mktemp)
+
 for name in $names; do
   db="${name}_${ENV}"
   pw=$(password_for "$name")
@@ -163,20 +183,47 @@ ALTER ROLE :"role" WITH LOGIN PASSWORD :'pw';
 SQL
     echo "role     $db: đã có"
   else
-    psql -q -v ON_ERROR_STOP=1 -v role="$db" -v pw="$pw" <<'SQL'
+    # Job khác vừa tạo cùng lúc (giữa SELECT và CREATE) → lỗi "already exists": coi như đã có
+    if psql -q -v ON_ERROR_STOP=1 -v role="$db" -v pw="$pw" 2>"$ERR" <<'SQL'
 CREATE ROLE :"role" WITH LOGIN PASSWORD :'pw';
 SQL
-    echo "role     $db: đã tạo"
+    then
+      echo "role     $db: đã tạo"
+    elif grep -q 'already exists' "$ERR"; then
+      psql -q -v ON_ERROR_STOP=1 -v role="$db" -v pw="$pw" <<'SQL'
+ALTER ROLE :"role" WITH LOGIN PASSWORD :'pw';
+SQL
+      echo "role     $db: đã có (vừa được tạo đồng thời)"
+    else
+      cat "$ERR" >&2; fail "Tạo role $db thất bại"
+    fi
   fi
 
   if [ "$(psql -tAc "SELECT 1 FROM pg_database WHERE datname = '$db'")" = 1 ]; then
-    echo "database $db: đã có"
-  else
-    psql -q -v ON_ERROR_STOP=1 -v db="$db" <<'SQL'
+    owner=$(psql -tAc "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = '$db'")
+    if [ "$owner" = "$db" ]; then
+      echo "database $db: đã có"
+    # Database có sẵn nhưng owner khác (vd tạo tay) → thử chuyển owner để role của service dùng được
+    elif psql -q -v ON_ERROR_STOP=1 -v db="$db" 2>"$ERR" <<'SQL'
+ALTER DATABASE :"db" OWNER TO :"db";
+SQL
+    then
+      echo "database $db: đã có (đổi owner $owner → $db)"
+    else
+      echo "cảnh báo: database $db thuộc owner $owner, không đổi được ($(cat "$ERR")) — role $db có thể thiếu quyền" >&2
+    fi
+  elif psql -q -v ON_ERROR_STOP=1 -v db="$db" 2>"$ERR" <<'SQL'
 CREATE DATABASE :"db" OWNER :"db";
+SQL
+  then
+    psql -q -v ON_ERROR_STOP=1 -v db="$db" <<'SQL'
 REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
 SQL
     echo "database $db: đã tạo"
+  elif grep -q 'already exists' "$ERR"; then
+    echo "database $db: đã có (vừa được tạo đồng thời)"
+  else
+    cat "$ERR" >&2; fail "Tạo database $db thất bại"
   fi
 
   service=$(service_of "$name")
