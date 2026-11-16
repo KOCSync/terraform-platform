@@ -135,7 +135,7 @@ password_for() {
     cat "$SECRETS_DIR/$1"
     return
   fi
-  pw=$(yq -p json ".data.$1 // \"\"" "$TMP/source.json" | base64 -d)
+  pw=$(yq -p json -oy ".data.$1 // \"\"" "$TMP/source.json" | base64 -d)
   if [ -z "$pw" ]; then
     pw=$(gen_password)
     [ ${#pw} -eq 32 ] || fail "Sinh password thất bại"
