@@ -31,3 +31,5 @@ databases:
     service: notification-service
   - name: identity
     service: identity-service
+  - name: kyc
+    service: kyc-service
