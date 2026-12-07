@@ -145,7 +145,7 @@ jobs:
       - name: Checkout application-workload
         uses: actions/checkout@v5
         with:
-          repository: VodyaSimp/application-workload
+          repository: KOCSync/application-workload
           ref: main
           token: ${{ secrets.GITOPS_TOKEN }}
           path: gitops
@@ -161,6 +161,12 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for attempt in 1 2 3 4 5; do
             git pull --rebase --quiet origin main
+            IMAGE_REGISTRY="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+            if grep -q '^registry:' "$FILE"; then
+              sed -i -E "s|^registry:.*|registry: $IMAGE_REGISTRY|" "$FILE"
+            else
+              printf '\nregistry: %s\n' "$IMAGE_REGISTRY" >> "$FILE"
+            fi
             # Chỉ sửa đúng dòng configVersion để giữ nguyên comment/format
             sed -i -E "s/^(configVersion:[[:space:]]*)(\"[^\"]*\"|[^[:space:]#]*)/\1\"${TAG}\"/" "$FILE"
             grep -q "^configVersion:[[:space:]]*\"${TAG}\"" "$FILE" \
